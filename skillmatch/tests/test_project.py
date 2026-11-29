@@ -89,6 +89,22 @@ class ProjectCase(TestCase):
         self.assertAlmostEqual(results[0].base, results[1].base)
         self.assertAlmostEqual(results[0].score, results[0].base * 1.6 * 1.5)
 
+    def test_same_job_and_seeker_display_identical_scores_in_both_workspaces(self):
+        self.client.force_login(self.employer_user)
+        employer_page = self.client.get(reverse("job_candidates", args=[self.job.pk]))
+        candidate = next(m for m in employer_page.context["page_obj"] if m.item == self.profile)
+
+        self.client.force_login(self.seeker)
+        seeker_page = self.client.get(reverse("recommendations"))
+        job = next(m for m in seeker_page.context["page_obj"] if m.item == self.job)
+
+        self.assertGreater(candidate.base, 0)
+        self.assertEqual(candidate.base, job.base)
+        self.assertEqual(candidate.score, job.score)
+        for page in (employer_page, seeker_page):
+            self.assertContains(page, f"{candidate.similarity_percent}% Match")
+            self.assertContains(page, f"{candidate.score:.3f}")
+
     def test_every_multiplier_combination(self):
         engine = MatchingAlgorithm()
         for cert, cert_weight in CERT_MULTIPLIERS.items():

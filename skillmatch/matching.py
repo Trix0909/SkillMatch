@@ -30,7 +30,7 @@ class Match:
 
 
 class MatchingAlgorithm:
-    """Fit a shared vocabulary per query/corpus; use exactly the same pipeline in both directions.
+    """Score each job and seeker using their two texts as the TF-IDF corpus.
 
     CountVectorizer + TfidfTransformer permits clipping raw counts BEFORE IDF and L2 normalization.
     Clipping an already-normalized TfidfVectorizer output would not implement the proposal.
@@ -69,26 +69,26 @@ class MatchingAlgorithm:
             if re.search(r"(?<!\w)" + re.escape(s.name.casefold()) + r"(?!\w)", query)
         ]
 
+    def _match(self, job_text, profile_text, profile, item):
+        base = self.compute_similarity(job_text, [profile_text])[0]
+        cert, exp, score = self.apply_multipliers(base, profile)
+        return Match(item, base, cert, exp, score, self.matched_skills(profile, job_text))
+
     def rank_candidates(self, query, profiles):
-        profiles = [p for p in profiles if p.is_complete and p.user.is_active]
-        bases = self.compute_similarity(query, [p.matching_text for p in profiles])
-        matches = []
-        for profile, base in zip(profiles, bases):
-            cert, exp, score = self.apply_multipliers(base, profile)
-            matches.append(
-                Match(profile, base, cert, exp, score, self.matched_skills(profile, query))
-            )
+        matches = [
+            self._match(query, profile.matching_text, profile, profile)
+            for profile in profiles
+            if profile.is_complete and profile.user.is_active
+        ]
         return sorted(matches, key=lambda m: (-m.score, m.item.pk))
 
     def rank_jobs(self, profile, jobs):
         if not profile.is_complete:
             return []
-        jobs = [j for j in jobs if j.accepts_new_applications]
-        bases = self.compute_similarity(profile.matching_text, [j.matching_text for j in jobs])
-        matches = []
-        for job, base in zip(jobs, bases):
-            cert, exp, score = self.apply_multipliers(base, profile)
-            matches.append(
-                Match(job, base, cert, exp, score, self.matched_skills(profile, job.matching_text))
-            )
+        profile_text = profile.matching_text
+        matches = [
+            self._match(job.matching_text, profile_text, profile, job)
+            for job in jobs
+            if job.accepts_new_applications
+        ]
         return sorted(matches, key=lambda m: (-m.score, m.item.pk))
