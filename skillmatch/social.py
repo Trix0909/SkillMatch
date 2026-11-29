@@ -27,6 +27,7 @@ from .mfa_views import REMINDER_KEY
 PROVIDERS = {"google": "Google", "github": "GitHub"}
 SOCIAL_BACKEND = "allauth.account.auth_backends.AuthenticationBackend"
 RECENT_KEY = "skillmatch_recent_auth"
+SIGNUP_KEY = "skillmatch_signup_choice"
 
 
 def configured(provider):
@@ -86,7 +87,7 @@ def recently_authenticated(request):
     )
 
 
-def complete_first_factor(request, user, destination):
+def complete_first_factor(request, user, destination, *, enroll=False):
     if not user.is_active:
         messages.error(request, "This account cannot sign in. Please contact the administrator.")
         return redirect("login")
@@ -97,6 +98,9 @@ def complete_first_factor(request, user, destination):
         return redirect(pending_route(user))
     request.session.pop(PENDING_KEY, None)
     login(request, user, backend=SOCIAL_BACKEND)
+    if enroll:
+        begin_pending(request, user, backend=SOCIAL_BACKEND, destination=destination, mode="enroll")
+        return redirect("mfa_setup")
     request.session[REMINDER_KEY] = {
         "next": destination,
         "password_verified_at": time.time(),

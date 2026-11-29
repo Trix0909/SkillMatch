@@ -214,7 +214,7 @@ class ProjectCase(TestCase):
             "password2": "New-Account-832#!",
         }
         response = self.client.post(reverse("register"), data)
-        self.assertRedirects(response, reverse("profile_edit"))
+        self.assertRedirects(response, reverse("mfa_setup"))
         user = User.objects.get(username="new_person")
         self.assertTrue(user.check_password(data["password1"]))
         self.assertEqual(user.account.active_role, "seeker")
@@ -609,7 +609,7 @@ class ProjectCase(TestCase):
                     "is_superuser": True,
                 },
             )
-            self.assertRedirects(response, reverse("profile_edit"))
+            self.assertRedirects(response, reverse("mfa_setup"))
             user = User.objects.get(username="safe_" + role)
             self.assertEqual(user.account.active_role, role)
             self.assertFalse(user.is_staff)

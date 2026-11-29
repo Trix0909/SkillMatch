@@ -88,7 +88,7 @@ class MFATests(TestCase):
             self.assertNotIn(PENDING_KEY, self.client.session)
             self.assertFalse(TOTPDevice.objects.filter(user=user).exists())
 
-    def test_registration_remains_optional_for_both_roles(self):
+    def test_registration_opens_setup_without_enabling_mfa_for_both_roles(self):
         for role in ("seeker", "employer"):
             self.client.logout()
             response = self.client.post(
@@ -104,11 +104,13 @@ class MFATests(TestCase):
                     "password2": self.password,
                 },
             )
-            self.assertRedirects(response, reverse("profile_edit"))
+            self.assertRedirects(response, reverse("mfa_setup"))
             user = User.objects.get(username="new_" + role)
             self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
             self.assertEqual(user.account.active_role, role)
-            self.assertFalse(TOTPDevice.objects.filter(user=user).exists())
+            self.assertFalse(TOTPDevice.objects.filter(user=user, confirmed=True).exists())
+            self.assertEqual(self.client.session[PENDING_KEY]["mode"], "enroll")
+            self.assertEqual(self.client.session[PENDING_KEY]["next"], reverse("profile_edit"))
 
     def test_settings_are_private_and_linked_from_profile(self):
         self.assertEqual(self.client.get(reverse("account_security")).status_code, 302)
