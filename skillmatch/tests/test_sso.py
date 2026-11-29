@@ -241,6 +241,61 @@ class SocialTests(TestCase):
         self.assertNotIn("token", pending)
         self.assertTrue(pending["user"]["password"].startswith("!"))
 
+    def test_selected_signup_role_skips_repeat_form_and_opens_qr_setup(self):
+        for provider in PROVIDERS:
+            with self.subTest(provider=provider):
+                self.client.logout()
+                self.client.get(reverse("register"), {"role": "seeker"})
+                response = self.callback(
+                    provider, uid=f"signup-{provider}", email=f"signup-{provider}@example.test"
+                )
+                self.assertRedirects(
+                    response, reverse("socialaccount_signup"), fetch_redirect_response=False
+                )
+                response = self.client.get(reverse("socialaccount_signup"))
+                self.assertRedirects(response, reverse("mfa_setup"))
+                user = SocialAccount.objects.get(provider=provider).user
+                self.assertEqual(user.account.active_role, "seeker")
+                self.assertTrue(JobSeekerProfile.objects.filter(user=user).exists())
+                self.assertFalse(EmployerProfile.objects.filter(user=user).exists())
+                self.assertFalse(user.has_usable_password())
+                self.assertFalse(user.is_staff)
+                self.assertEqual(self.client.session[PENDING_KEY]["mode"], "enroll")
+                self.assertNotIn(REMINDER_KEY, self.client.session)
+                self.assertNotContains(self.client.get(reverse("mfa_setup")), "Your next step")
+                self.assertRedirects(
+                    self.client.get(reverse("socialaccount_signup")),
+                    reverse("home"),
+                    fetch_redirect_response=False,
+                )
+
+    def test_signup_choice_does_not_change_existing_linked_role(self):
+        user = self.user()
+        self.link(user)
+        self.client.get(reverse("register"), {"role": "employer"})
+        self.assertRedirects(self.callback(), reverse("mfa_reminder"))
+        self.assertEqual(User.objects.count(), 1)
+        user.account.refresh_from_db()
+        self.assertEqual(user.account.active_role, "seeker")
+
+    def test_selected_employer_still_requires_company_name(self):
+        self.client.get(reverse("register"), {"role": "employer"})
+        self.callback()
+        response = self.client.get(reverse("socialaccount_signup"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"]["role"].value(), "employer")
+        self.assertFalse(User.objects.exists())
+
+    def test_selected_role_still_requires_verified_email_and_refuses_same_email(self):
+        self.client.get(reverse("register"), {"role": "seeker"})
+        self.assertRedirects(self.callback(verified=False), reverse("login"))
+        self.assertFalse(User.objects.exists())
+        self.user(email="new@example.test")
+        self.client.get(reverse("register"), {"role": "seeker"})
+        self.assertRedirects(self.callback(), reverse("login"), fetch_redirect_response=False)
+        self.assertEqual(User.objects.count(), 1)
+        self.assertFalse(SocialAccount.objects.exists())
+
     def test_onboarding_seeker_uses_shared_profile_creation(self):
         self.callback(next=reverse("jobs"))
         response = self.client.post(

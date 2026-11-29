@@ -28,6 +28,7 @@ from .mfa_views import private_mfa_page
 from .social import (
     PROVIDERS,
     RECENT_KEY,
+    SIGNUP_KEY,
     complete_first_factor,
     configured,
     mark_recent,
@@ -63,6 +64,10 @@ def provider_start(request, provider):
     elif request.user.is_authenticated:
         return redirect("social_connections")
     data = {"purpose": purpose, "started": time.time()}
+    if purpose == "login":
+        choice = request.session.pop(SIGNUP_KEY, {})
+        if isinstance(choice, dict) and choice.get("role") in {"seeker", "employer"}:
+            data["signup_choice"] = choice
     if request.user.is_authenticated:
         data.update(user=request.user.pk, hash=request.user.get_session_auth_hash())
     adapter = get_adapter(request)
@@ -125,8 +130,19 @@ def onboarding(request):
             request, "Please sign in with your provider again to finish creating your account."
         )
         return redirect("login")
-    form = OnboardingForm(request.POST if request.method == "POST" else None)
-    if request.method == "POST" and form.is_valid():
+    choice = sociallogin.state["data"].get("signup_choice")
+    # The choice travels with this OAuth handshake, not an unrelated later tab.
+    selected = OnboardingForm(choice) if isinstance(choice, dict) else None
+    skip_role_form = selected is not None and selected.is_valid()
+    form = (
+        selected
+        if skip_role_form
+        else OnboardingForm(
+            request.POST if request.method == "POST" else None,
+            initial=choice if isinstance(choice, dict) else None,
+        )
+    )
+    if (skip_role_form or request.method == "POST") and form.is_valid():
         email = verified_email(sociallogin)
         try:
             with transaction.atomic():
@@ -154,7 +170,9 @@ def onboarding(request):
             )
         else:
             request.session.pop("socialaccount_sociallogin", None)
-            return complete_first_factor(request, user, sociallogin.state.get("next"))
+            return complete_first_factor(
+                request, user, sociallogin.state.get("next"), enroll=skip_role_form
+            )
     return render(request, "registration/social_onboarding.html", {"form": form})
 
 

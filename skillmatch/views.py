@@ -8,6 +8,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST, require_safe
@@ -26,7 +27,9 @@ from .forms import (
 )
 from .match_filters import minimum_match_results
 from .matching import MatchingAlgorithm
+from .mfa import begin_pending
 from .models import Account, EmployerProfile, JobPost, JobSeekerProfile, SavedCandidate
+from .social import SIGNUP_KEY
 
 
 def role_required(role):
@@ -84,12 +87,22 @@ def register(request):
         return redirect("home")
     role = request.GET.get("role", "")
     initial = {"role": role} if role in {"seeker", "employer"} else {}
+    if request.method == "GET" and initial:
+        request.session[SIGNUP_KEY] = initial
     form = RegistrationForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         user = form.save()
         login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-        messages.success(request, "Your account is ready. Complete your profile to get started.")
-        return redirect("profile_edit")
+        request.session.pop(SIGNUP_KEY, None)
+        begin_pending(
+            request,
+            user,
+            backend="django.contrib.auth.backends.ModelBackend",
+            destination=reverse("profile_edit"),
+            mode="enroll",
+        )
+        messages.success(request, "Your account is ready. Set up your authenticator to continue.")
+        return redirect("mfa_setup")
     return render(request, "registration/register.html", {"form": form})
 
 

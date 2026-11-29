@@ -211,5 +211,5 @@ class MFAReminderTests(TestCase):
                 "password2": self.password,
             },
         )
-        self.assertRedirects(response, reverse("profile_edit"))
+        self.assertRedirects(response, reverse("mfa_setup"))
         self.assertNotIn(REMINDER_KEY, self.client.session)
